@@ -32,7 +32,7 @@ bun install
 bun run build
 ```
 
-In Chrome, load `.output/chrome-mv3` as an unpacked extension.
+In Chrome, load `dist/chrome-mv3` as an unpacked extension.
 
 To build for Firefox:
 
@@ -40,7 +40,7 @@ To build for Firefox:
 bun run build:firefox
 ```
 
-Then load the generated Firefox output from `about:debugging`.
+Then load the generated Firefox output `dist/firefox-mv2` from `about:debugging`.
 
 ## Development
 
@@ -66,7 +66,16 @@ bun run typecheck
 
 Open the extension options page and save a GitHub Personal Access Token.
 
-For public repositories, public repository read access is enough. If you want the extension to check private repositories, grant the token access to those repositories.
+### How to Create a Personal Access Token
+
+1. Open GitHub's [Personal access tokens](https://github.com/settings/tokens) page.
+2. Choose `Generate new token` under `Fine-grained tokens`.
+3. For `Repository access`, choose `Public Repositories` if you only want to check public repositories.
+4. You usually do not need to add extra `Permissions`. This extension only reads `viewerHasStarred` through the GraphQL API and never writes to repositories.
+5. If you want to check private repositories, include those repositories in `Repository access` and grant the minimum read permissions needed for them.
+6. Copy the generated token and save it from the extension options page.
+
+If you use a classic token, public repositories can usually be checked without additional scopes. For private repositories, the `repo` scope may be required. Fine-grained tokens are recommended because they can be limited to specific repositories.
 
 The token is stored locally using `chrome.storage.local` / `browser.storage.local` equivalent storage. It is only used for GitHub API requests.
 
