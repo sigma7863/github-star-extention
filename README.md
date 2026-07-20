@@ -1,6 +1,6 @@
 # GitHub Star Marker
 
-[English](README.en.md)
+日本語 | [English](README.en.md)
 
 GitHub Star Marker は、GitHub のユーザー / Organization ページ上で、表示されているリポジトリを自分がスター済みかどうか分かるようにするブラウザ拡張機能です。
 
