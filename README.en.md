@@ -1,6 +1,6 @@
 # GitHub Star Marker
 
-[日本語](README.md)
+[日本語](README.md) | English
 
 GitHub Star Marker is a browser extension that shows whether you have already starred repositories displayed on GitHub user and organization pages.
 
