@@ -66,7 +66,16 @@ bun run typecheck
 
 拡張機能のオプション画面を開き、GitHub Personal Access Token を保存してください。
 
-公開リポジトリだけを判定する場合は、公開リポジトリを読める権限で十分です。private repository も判定したい場合は、そのリポジトリを読める権限をトークンに付与してください。
+### Personal Access Token の作成方法
+
+1. GitHub の [Personal access tokens](https://github.com/settings/tokens) を開きます。
+2. `Fine-grained tokens` で `Generate new token` を選びます。
+3. `Repository access` は、公開リポジトリだけ確認したい場合は `Public Repositories` を選びます。
+4. `Permissions` は基本的に追加しなくて大丈夫です。この拡張機能は GraphQL API で `viewerHasStarred` を読むだけで、リポジトリを書き換えません。
+5. private repository も判定したい場合だけ、対象リポジトリを `Repository access` に含め、読み取りに必要な最小限の権限を付与してください。
+6. 作成した token をコピーし、拡張機能のオプション画面に貼り付けて保存します。
+
+Classic token を使う場合は、公開リポジトリだけなら追加 scope なしで試せます。private repository を対象にする場合は `repo` scope が必要になることがありますが、可能なら fine-grained token を使い、対象リポジトリを絞ることをおすすめします
 
 トークンは `chrome.storage.local` / `browser.storage.local` 相当のローカルストレージに保存されます。GitHub API への問い合わせ以外には使いません。
 
