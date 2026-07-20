@@ -1,0 +1,25 @@
+.gsm-star-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  margin-left: 0.35rem;
+  color: var(--fgColor-muted, #6e7781);
+  font-size: 0.9rem;
+  line-height: 1;
+  vertical-align: text-bottom;
+}
+
+.gsm-star-marker--starred {
+  color: var(--fgColor-attention, #bf8700);
+  text-shadow: 0 0 0.35px currentColor;
+}
+
+.gsm-star-marker--unknown {
+  opacity: 0.55;
+}
+
+.gsm-star-marker--unavailable {
+  opacity: 0.4;
+}
