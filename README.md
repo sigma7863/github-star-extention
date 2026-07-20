@@ -32,7 +32,7 @@ bun install
 bun run build
 ```
 
-Chrome では `.output/chrome-mv3` を unpacked extension として読み込んでください。
+Chrome では `dist/chrome-mv3` を unpacked extension として読み込んでください。
 
 Firefox 用にビルドする場合:
 
@@ -40,7 +40,7 @@ Firefox 用にビルドする場合:
 bun run build:firefox
 ```
 
-生成された Firefox 用の出力を `about:debugging` から読み込んでください。
+生成された Firefox 用の出力 `dist/firefox-mv2` を `about:debugging` から読み込んでください。
 
 ## 開発
 
