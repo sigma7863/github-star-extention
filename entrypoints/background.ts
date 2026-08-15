@@ -5,33 +5,45 @@ import {
   STAR_CACHE_STORAGE_KEY,
   type CheckStarredRequest,
   type CheckStarredResponse,
+  type ExtensionResponse,
+  type InvalidateStarCacheRequest,
   type StarCache
 } from "../src/shared";
+
+const GRAPHQL_BATCH_SIZE = 40;
 
 export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
     (
       message: unknown,
       _sender,
-      sendResponse: (response: CheckStarredResponse) => void
+      sendResponse: (response: ExtensionResponse) => void
     ) => {
-      if (!isCheckStarredRequest(message)) {
-        return false;
+      if (isCheckStarredRequest(message)) {
+        checkStarred(message.repos)
+          .then(sendResponse)
+          .catch((error: unknown) => {
+            sendResponse({
+              ok: false,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Unable to check starred repositories."
+            });
+          });
+
+        return true;
       }
 
-      checkStarred(message.repos)
-        .then(sendResponse)
-        .catch((error: unknown) => {
-          sendResponse({
-            ok: false,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Unable to check starred repositories."
-          });
-        });
+      if (isInvalidateStarCacheRequest(message)) {
+        invalidateStarCache(message.repos)
+          .then(sendResponse)
+          .catch(() => sendResponse({ ok: true }));
 
-      return true;
+        return true;
+      }
+
+      return false;
     }
   );
 });
@@ -42,6 +54,17 @@ function isCheckStarredRequest(message: unknown): message is CheckStarredRequest
     message !== null &&
     (message as CheckStarredRequest).type === "CHECK_STARRED" &&
     Array.isArray((message as CheckStarredRequest).repos)
+  );
+}
+
+function isInvalidateStarCacheRequest(
+  message: unknown
+): message is InvalidateStarCacheRequest {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as InvalidateStarCacheRequest).type === "INVALIDATE_STAR_CACHE" &&
+    Array.isArray((message as InvalidateStarCacheRequest).repos)
   );
 }
 
@@ -82,7 +105,7 @@ async function checkStarred(repos: string[]): Promise<CheckStarredResponse> {
   }
 
   if (staleRepos.length > 0) {
-    const freshResults = await fetchStarredRepos(token, staleRepos);
+    const freshResults = await fetchStarredReposInBatches(token, staleRepos);
     for (const [repo, starred] of Object.entries(freshResults)) {
       results[repo] = starred;
       cache[repo] = { starred, checkedAt: now };
@@ -92,6 +115,42 @@ async function checkStarred(repos: string[]): Promise<CheckStarredResponse> {
   }
 
   return { ok: true, results };
+}
+
+async function invalidateStarCache(repos: string[]): Promise<{ ok: true }> {
+  const uniqueRepos = [...new Set(repos.map(normalizeRepo).filter(Boolean))];
+
+  if (uniqueRepos.length === 0) {
+    return { ok: true };
+  }
+
+  const storage = await chrome.storage.local.get(STAR_CACHE_STORAGE_KEY);
+  const cache: StarCache =
+    typeof storage[STAR_CACHE_STORAGE_KEY] === "object" &&
+    storage[STAR_CACHE_STORAGE_KEY] !== null
+      ? storage[STAR_CACHE_STORAGE_KEY]
+      : {};
+
+  for (const repo of uniqueRepos) {
+    delete cache[repo];
+  }
+
+  await chrome.storage.local.set({ [STAR_CACHE_STORAGE_KEY]: cache });
+  return { ok: true };
+}
+
+async function fetchStarredReposInBatches(
+  token: string,
+  repos: string[]
+): Promise<Record<string, boolean>> {
+  const results: Record<string, boolean> = {};
+
+  for (let index = 0; index < repos.length; index += GRAPHQL_BATCH_SIZE) {
+    const batch = repos.slice(index, index + GRAPHQL_BATCH_SIZE);
+    Object.assign(results, await fetchStarredRepos(token, batch));
+  }
+
+  return results;
 }
 
 async function fetchStarredRepos(

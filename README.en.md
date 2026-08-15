@@ -25,7 +25,20 @@ Starred repositories get a small yellow star next to the repository name. Unstar
 
 If GitHub changes its DOM or page layout, the marker placement may need to be updated.
 
-## Setup
+## Installation
+
+For normal use, you do not need to clone this repository.
+
+1. Open [Releases](https://github.com/sigma7863/github-star-extention/releases).
+2. Download the Chrome asset named `github-star-marker-<version>-chrome.zip` from the latest release.
+3. Unzip the downloaded file.
+4. Open `chrome://extensions/` in Chrome.
+5. Enable `Developer mode`.
+6. Choose `Load unpacked` and select the unzipped folder.
+
+For Firefox testing, download and unzip `github-star-marker-<version>-firefox.zip`, then open `about:debugging`, choose `Load Temporary Add-on`, and select the unzipped `manifest.json`.
+
+## Developer Setup
 
 ```sh
 bun install

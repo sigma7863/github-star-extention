@@ -7,15 +7,18 @@ type RepoTarget = {
   anchor: HTMLAnchorElement;
 };
 
+type MarkerState = "unknown" | "starred" | "unstarred" | "unavailable";
+
 const MARKER_CLASS = "gsm-star-marker";
-const SCANNED_ATTR = "data-gsm-scanned";
 const REPO_PATH_PATTERN = /^\/([^/\s]+)\/([^/\s?#]+)\/?$/;
 
 export default defineContentScript({
   matches: ["https://github.com/*"],
   runAt: "document_idle",
   main() {
-    scheduleScan();
+    scheduleScan(0);
+    document.addEventListener("click", handlePotentialStarAction, true);
+    document.addEventListener("submit", handlePotentialStarAction, true);
 
     let lastUrl = location.href;
     const observer = new MutationObserver(() => {
@@ -34,10 +37,12 @@ export default defineContentScript({
 });
 
 let scanTimer: number | undefined;
+const displayedResults = new Map<string, boolean>();
+const forcedRefreshRepos = new Set<string>();
 
-function scheduleScan(): void {
+function scheduleScan(delay = 120): void {
   window.clearTimeout(scanTimer);
-  scanTimer = window.setTimeout(scanGitHubRepos, 250);
+  scanTimer = window.setTimeout(scanGitHubRepos, delay);
 }
 
 async function scanGitHubRepos(): Promise<void> {
@@ -48,56 +53,123 @@ async function scanGitHubRepos(): Promise<void> {
   }
 
   for (const target of targets) {
-    target.container.setAttribute(SCANNED_ATTR, "true");
-    upsertMarker(target, "unknown");
+    const cached = displayedResults.get(target.repo);
+    upsertMarker(
+      target,
+      cached === undefined ? "unknown" : cached ? "starred" : "unstarred"
+    );
   }
 
-  const repos = [...new Set(targets.map((target) => target.repo))];
+  const repos = [
+    ...new Set(
+      targets
+        .map((target) => target.repo)
+        .filter((repo) => !displayedResults.has(repo) || forcedRefreshRepos.has(repo))
+    )
+  ];
+
+  if (repos.length === 0) {
+    return;
+  }
+
   const response = await sendCheckMessage(repos);
 
   if (!response.ok) {
-    for (const target of targets) {
+    for (const target of targets.filter((target) => repos.includes(target.repo))) {
       upsertMarker(target, "unavailable", response.error);
     }
     return;
   }
 
+  for (const [repo, starred] of Object.entries(response.results)) {
+    displayedResults.set(repo, starred);
+    forcedRefreshRepos.delete(repo);
+  }
+
   for (const target of targets) {
-    upsertMarker(target, response.results[target.repo] ? "starred" : "unstarred");
+    const starred = displayedResults.get(target.repo);
+    if (starred !== undefined) {
+      upsertMarker(target, starred ? "starred" : "unstarred");
+    }
   }
 }
 
 function findRepoTargets(): RepoTarget[] {
-  const candidates = [
-    ...document.querySelectorAll<HTMLAnchorElement>(
-      [
-        ".pinned-item-list-item a[href]",
-        "[data-testid='listitem'] a[href]",
-        "li[itemprop='owns'] a[href]",
-        "#org-repositories a[href]",
-        "#user-repositories-list a[href]",
-        "[data-hovercard-type='repository'][href]"
-      ].join(",")
-    )
-  ];
+  const containers = document.querySelectorAll<HTMLElement>(
+    [
+      ".pinned-item-list-item",
+      "#org-repositories li",
+      "#user-repositories-list li",
+      "[data-testid='listitem']",
+      "li[itemprop='owns']",
+      "li.Box-row",
+      "div.Box-row"
+    ].join(",")
+  );
+  const targets: RepoTarget[] = [];
+  const seenContainers = new Set<HTMLElement>();
 
-  const byRepo = new Map<string, RepoTarget>();
+  for (const container of containers) {
+    const anchor = findPrimaryRepoAnchor(container);
+    if (!anchor) {
+      continue;
+    }
 
-  for (const anchor of candidates) {
     const repo = repoFromAnchor(anchor);
-    if (!repo || byRepo.has(repo)) {
+    if (!repo) {
       continue;
     }
 
-    const container = findRepoContainer(anchor);
-    if (!container || container.getAttribute(SCANNED_ATTR) === "true") {
-      continue;
-    }
-
-    byRepo.set(repo, { repo, container, anchor });
+    targets.push({ repo, container, anchor });
+    seenContainers.add(container);
   }
 
-  return [...byRepo.values()];
+  const fallbackAnchors = document.querySelectorAll<HTMLAnchorElement>(
+    [
+      ".pinned-item-list-item a[href]",
+      "a[itemprop~='codeRepository'][href]",
+      "h3 a[data-hovercard-type='repository'][href]",
+      "a.Link--primary[data-hovercard-type='repository'][href]"
+    ].join(",")
+  );
+
+  for (const anchor of fallbackAnchors) {
+    const container = findRepoContainer(anchor);
+    if (!container || seenContainers.has(container) || isForkSourceAnchor(anchor)) {
+      continue;
+    }
+
+    const repo = repoFromAnchor(anchor);
+    if (!repo) {
+      continue;
+    }
+
+    targets.push({ repo, container, anchor });
+    seenContainers.add(container);
+  }
+
+  return targets;
+}
+
+function findPrimaryRepoAnchor(container: HTMLElement): HTMLAnchorElement | null {
+  const anchors = [
+    ...container.querySelectorAll<HTMLAnchorElement>(
+      [
+        "a[itemprop~='codeRepository'][href]",
+        "h3 a[href]",
+        "a.Link--primary[href]",
+        "a[data-hovercard-type='repository'][href]",
+        "a[href]"
+      ].join(",")
+    )
+  ].filter((anchor) => repoFromAnchor(anchor) && !isForkSourceAnchor(anchor));
+
+  const pageOwner = currentPageOwner();
+  return (
+    anchors.find((anchor) => repoFromAnchor(anchor)?.startsWith(`${pageOwner}/`)) ??
+    anchors[0] ??
+    null
+  );
 }
 
 function repoFromAnchor(anchor: HTMLAnchorElement): string | null {
@@ -126,7 +198,24 @@ function repoFromAnchor(anchor: HTMLAnchorElement): string | null {
   return `${owner}/${repo}`;
 }
 
-function findRepoContainer(anchor: HTMLAnchorElement): HTMLElement | null {
+function currentPageOwner(): string {
+  const orgMatch = location.pathname.match(/^\/orgs\/([^/\s?#]+)\/repositories/);
+  if (orgMatch?.[1]) {
+    return decodeURIComponent(orgMatch[1]);
+  }
+
+  const ownerMatch = location.pathname.match(/^\/([^/\s?#]+)/);
+  return ownerMatch?.[1] ? decodeURIComponent(ownerMatch[1]) : "";
+}
+
+function isForkSourceAnchor(anchor: HTMLAnchorElement): boolean {
+  const context = anchor.closest<HTMLElement>(
+    "p, .f6, .text-small, .color-fg-muted, [class*='Truncate']"
+  );
+  return /\bforked from\b/i.test(context?.textContent ?? "");
+}
+
+function findRepoContainer(anchor: Element): HTMLElement | null {
   return (
     anchor.closest<HTMLElement>(".pinned-item-list-item") ??
     anchor.closest<HTMLElement>("[data-testid='listitem']") ??
@@ -139,7 +228,7 @@ function findRepoContainer(anchor: HTMLAnchorElement): HTMLElement | null {
 
 function upsertMarker(
   target: RepoTarget,
-  state: "unknown" | "starred" | "unstarred" | "unavailable",
+  state: MarkerState,
   title?: string
 ): void {
   const existing = target.container.querySelector<HTMLElement>(`.${MARKER_CLASS}`);
@@ -158,7 +247,7 @@ function upsertMarker(
   }
 }
 
-function markerLabel(state: "unknown" | "starred" | "unstarred" | "unavailable") {
+function markerLabel(state: MarkerState) {
   switch (state) {
     case "starred":
       return "You starred this repository";
@@ -173,4 +262,68 @@ function markerLabel(state: "unknown" | "starred" | "unstarred" | "unavailable")
 
 function sendCheckMessage(repos: string[]): Promise<CheckStarredResponse> {
   return chrome.runtime.sendMessage({ type: "CHECK_STARRED", repos });
+}
+
+function handlePotentialStarAction(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return;
+  }
+
+  const repo = repoFromStarActionTarget(target);
+  if (!repo) {
+    return;
+  }
+
+  displayedResults.delete(repo);
+  forcedRefreshRepos.add(repo);
+  void chrome.runtime.sendMessage({ type: "INVALIDATE_STAR_CACHE", repos: [repo] });
+
+  window.setTimeout(() => scheduleScan(0), 900);
+  window.setTimeout(() => {
+    displayedResults.delete(repo);
+    forcedRefreshRepos.add(repo);
+    void chrome.runtime.sendMessage({ type: "INVALIDATE_STAR_CACHE", repos: [repo] });
+    scheduleScan(0);
+  }, 2500);
+}
+
+function repoFromStarActionTarget(target: Element): string | null {
+  const actionElement = target.closest<HTMLElement>(
+    [
+      "button[aria-label^='Star ']",
+      "button[aria-label^='Unstar ']",
+      "input[aria-label^='Star ']",
+      "input[aria-label^='Unstar ']",
+      "form[action$='/star']",
+      "form[action$='/unstar']"
+    ].join(",")
+  );
+
+  if (!actionElement) {
+    return null;
+  }
+
+  const ariaLabel = actionElement.getAttribute("aria-label");
+  const labelMatch = ariaLabel?.match(/\b(?:Unstar|Star)\s+([^/\s]+\/[^/\s]+)/i);
+  if (labelMatch?.[1]) {
+    return labelMatch[1];
+  }
+
+  const form =
+    actionElement instanceof HTMLFormElement
+      ? actionElement
+      : actionElement.closest<HTMLFormElement>("form");
+
+  if (form) {
+    const action = form.getAttribute("action");
+    const match = action?.match(/^\/([^/\s]+)\/([^/\s]+)\/(?:un)?star/);
+    if (match?.[1] && match[2]) {
+      return `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`;
+    }
+  }
+
+  const container = findRepoContainer(actionElement);
+  const anchor = container ? findPrimaryRepoAnchor(container) : null;
+  return anchor ? repoFromAnchor(anchor) : null;
 }

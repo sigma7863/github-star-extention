@@ -16,6 +16,13 @@ export type CheckStarredRequest = {
   repos: string[];
 };
 
+export type InvalidateStarCacheRequest = {
+  type: "INVALIDATE_STAR_CACHE";
+  repos: string[];
+};
+
+export type ExtensionRequest = CheckStarredRequest | InvalidateStarCacheRequest;
+
 export type CheckStarredResponse =
   | {
       ok: true;
@@ -25,3 +32,9 @@ export type CheckStarredResponse =
       ok: false;
       error: string;
     };
+
+export type InvalidateStarCacheResponse = {
+  ok: true;
+};
+
+export type ExtensionResponse = CheckStarredResponse | InvalidateStarCacheResponse;

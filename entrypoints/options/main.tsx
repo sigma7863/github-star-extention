@@ -67,6 +67,29 @@ function OptionsApp() {
           </p>
         </div>
 
+        <section className="setup-guide" aria-labelledby="token-guide-title">
+          <h2 id="token-guide-title">Token setup</h2>
+          <ol>
+            <li>
+              Open{" "}
+              <a
+                href="https://github.com/settings/tokens?type=beta"
+                target="_blank"
+                rel="noreferrer"
+              >
+                GitHub fine-grained tokens
+              </a>
+              .
+            </li>
+            <li>Create a new token and choose public repository access.</li>
+            <li>
+              Leave extra permissions empty unless you also need private
+              repository checks.
+            </li>
+            <li>Paste the generated token below and save it.</li>
+          </ol>
+        </section>
+
         <form onSubmit={handleSubmit}>
           <label htmlFor="token">GitHub token</label>
           <input
@@ -78,9 +101,9 @@ function OptionsApp() {
             onChange={(event) => setToken(event.target.value)}
           />
           <p className="hint">
-            Fine-grained tokens with public repository read access are enough for
-            public repositories. Add private repository access only if you want
-            private repo checks.
+            Fine-grained tokens are recommended. This extension only reads
+            GitHub's GraphQL <code>viewerHasStarred</code> field and does not
+            write to repositories.
           </p>
 
           <div className="actions">

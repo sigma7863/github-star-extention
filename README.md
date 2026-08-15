@@ -25,7 +25,20 @@ GitHub Star Marker は、GitHub のユーザー / Organization ページ上で�
 
 GitHub の DOM や画面構造が変わると、表示位置の調整が必要になる場合があります。
 
-## セットアップ
+## インストール
+
+通常の利用では git clone は不要です。
+
+1. [Releases](https://github.com/sigma7863/github-star-extention/releases) を開きます。
+2. 最新リリースから Chrome 用の `github-star-marker-<version>-chrome.zip` をダウンロードします。
+3. ダウンロードした zip を展開します。
+4. Chrome で `chrome://extensions/` を開きます。
+5. 右上の `デベロッパー モード` を有効にします。
+6. `パッケージ化されていない拡張機能を読み込む` から、展開したフォルダを選択します。
+
+Firefox で試す場合は、Firefox 用の `github-star-marker-<version>-firefox.zip` をダウンロードして展開し、`about:debugging` の `一時的なアドオンを読み込む` から展開先の `manifest.json` を選択してください。
+
+## 開発者向けセットアップ
 
 ```sh
 bun install
@@ -75,7 +88,7 @@ bun run typecheck
 5. private repository も判定したい場合だけ、対象リポジトリを `Repository access` に含め、読み取りに必要な最小限の権限を付与してください。
 6. 作成した token をコピーし、拡張機能のオプション画面に貼り付けて保存します。
 
-Classic token を使う場合は、公開リポジトリだけなら追加 scope なしで試せます。private repository を対象にする場合は `repo` scope が必要になることがありますが、可能なら fine-grained token を使い、対象リポジトリを絞ることをおすすめします
+Classic token を使う場合は、公開リポジトリだけなら追加 scope なしで試せます。private repository を対象にする場合は `repo` scope が必要になることがありますが、可能なら fine-grained token を使い、対象リポジトリを絞ることをおすすめします。
 
 トークンは `chrome.storage.local` / `browser.storage.local` 相当のローカルストレージに保存されます。GitHub API への問い合わせ以外には使いません。
 
