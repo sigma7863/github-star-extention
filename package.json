@@ -9,6 +9,8 @@
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "zip:all": "bun run zip && bun run zip:firefox",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

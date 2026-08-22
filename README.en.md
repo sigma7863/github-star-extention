@@ -25,7 +25,20 @@ Starred repositories get a small yellow star next to the repository name. Unstar
 
 If GitHub changes its DOM or page layout, the marker placement may need to be updated.
 
-## Setup
+## Installation
+
+For normal use, you do not need to clone this repository.
+
+1. Open [Releases](https://github.com/sigma7863/github-star-extention/releases).
+2. Download the Chrome asset named `github-star-marker-<version>-chrome.zip` from the latest release.
+3. Unzip the downloaded file.
+4. Open `chrome://extensions/` in Chrome.
+5. Enable `Developer mode`.
+6. Choose `Load unpacked` and select the unzipped folder.
+
+For Firefox testing, download and unzip `github-star-marker-<version>-firefox.zip`, then open `about:debugging`, choose `Load Temporary Add-on`, and select the unzipped `manifest.json`.
+
+## Developer Setup
 
 ```sh
 bun install
@@ -68,12 +81,12 @@ Open the extension options page and save a GitHub Personal Access Token.
 
 ### How to Create a Personal Access Token
 
-1. Open GitHub's [Personal access tokens](https://github.com/settings/tokens) page.
-2. Choose `Generate new token` under `Fine-grained tokens`.
-3. For `Repository access`, choose `Public Repositories` if you only want to check public repositories.
-4. You usually do not need to add extra `Permissions`. This extension only reads `viewerHasStarred` through the GraphQL API and never writes to repositories.
-5. If you want to check private repositories, include those repositories in `Repository access` and grant the minimum read permissions needed for them.
-6. Copy the generated token and save it from the extension options page.
+1. Open GitHub's [fine-grained personal access token creation page](https://github.com/settings/personal-access-tokens/new).
+2. Choose the `Resource owner` that owns the repositories you want to check.
+3. For `Repository access`, choose public repositories if you only want to check public repositories. For private repository checks, select only the private repositories you need.
+4. Under `Account permissions`, grant `Starring: Read`.
+5. For `Repository permissions`, the default metadata read access is enough for public repository lookup. For private repositories, grant the minimum read access required for those repositories.
+6. Copy the generated token and save it from the extension options page. The save check also verifies that the token can read `viewer.login`.
 
 If you use a classic token, public repositories can usually be checked without additional scopes. For private repositories, the `repo` scope may be required. Fine-grained tokens are recommended because they can be limited to specific repositories.
 

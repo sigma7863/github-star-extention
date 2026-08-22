@@ -25,7 +25,20 @@ GitHub Star Marker は、GitHub のユーザー / Organization ページ上で�
 
 GitHub の DOM や画面構造が変わると、表示位置の調整が必要になる場合があります。
 
-## セットアップ
+## インストール
+
+通常の利用では git clone は不要です。
+
+1. [Releases](https://github.com/sigma7863/github-star-extention/releases) を開きます。
+2. 最新リリースから Chrome 用の `github-star-marker-<version>-chrome.zip` をダウンロードします。
+3. ダウンロードした zip を展開します。
+4. Chrome で `chrome://extensions/` を開きます。
+5. 右上の `デベロッパー モード` を有効にします。
+6. `パッケージ化されていない拡張機能を読み込む` から、展開したフォルダを選択します。
+
+Firefox で試す場合は、Firefox 用の `github-star-marker-<version>-firefox.zip` をダウンロードして展開し、`about:debugging` の `一時的なアドオンを読み込む` から展開先の `manifest.json` を選択してください。
+
+## 開発者向けセットアップ
 
 ```sh
 bun install
@@ -68,14 +81,14 @@ bun run typecheck
 
 ### Personal Access Token の作成方法
 
-1. GitHub の [Personal access tokens](https://github.com/settings/tokens) を開きます。
-2. `Fine-grained tokens` で `Generate new token` を選びます。
-3. `Repository access` は、公開リポジトリだけ確認したい場合は `Public Repositories` を選びます。
-4. `Permissions` は基本的に追加しなくて大丈夫です。この拡張機能は GraphQL API で `viewerHasStarred` を読むだけで、リポジトリを書き換えません。
-5. private repository も判定したい場合だけ、対象リポジトリを `Repository access` に含め、読み取りに必要な最小限の権限を付与してください。
-6. 作成した token をコピーし、拡張機能のオプション画面に貼り付けて保存します。
+1. GitHub の [Fine-grained personal access token 作成画面](https://github.com/settings/personal-access-tokens/new) を開きます。
+2. `Resource owner` で、確認したいリポジトリの owner を選びます。
+3. `Repository access` は、公開リポジトリだけ確認したい場合は public repositories を選びます。private repository も判定したい場合だけ、対象リポジトリを絞って選択してください。
+4. `Account permissions` で `Starring: Read` を付与します。
+5. `Repository permissions` は、公開リポジトリ確認だけなら標準の metadata read access で十分です。private repository を対象にする場合は、そのリポジトリを読める最小限の権限を付与してください。
+6. 作成した token をコピーし、拡張機能のオプション画面に貼り付けて保存します。保存時の確認では `viewer.login` も読めることを検証します。
 
-Classic token を使う場合は、公開リポジトリだけなら追加 scope なしで試せます。private repository を対象にする場合は `repo` scope が必要になることがありますが、可能なら fine-grained token を使い、対象リポジトリを絞ることをおすすめします
+Classic token を使う場合は、公開リポジトリだけなら追加 scope なしで試せます。private repository を対象にする場合は `repo` scope が必要になることがありますが、可能なら fine-grained token を使い、対象リポジトリを絞ることをおすすめします。
 
 トークンは `chrome.storage.local` / `browser.storage.local` 相当のローカルストレージに保存されます。GitHub API への問い合わせ以外には使いません。
 

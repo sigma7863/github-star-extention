@@ -67,6 +67,39 @@ function OptionsApp() {
           </p>
         </div>
 
+        <section className="setup-guide" aria-labelledby="token-guide-title">
+          <h2 id="token-guide-title">Token setup</h2>
+          <ol>
+            <li>
+              Open{" "}
+              <a
+                href="https://github.com/settings/personal-access-tokens/new"
+                target="_blank"
+                rel="noreferrer"
+              >
+                GitHub fine-grained tokens
+              </a>
+              .
+            </li>
+            <li>
+              Select the owner that matches the repositories you want to check.
+            </li>
+            <li>
+              Use public repository access for public repositories, or select
+              only the private repositories you need.
+            </li>
+            <li>
+              Under account permissions, grant <strong>Starring: Read</strong>.
+              Repository metadata read access is enough for public repository
+              lookup.
+            </li>
+            <li>
+              Paste the generated token below. The save check also verifies that
+              the token can read your GitHub login.
+            </li>
+          </ol>
+        </section>
+
         <form onSubmit={handleSubmit}>
           <label htmlFor="token">GitHub token</label>
           <input
@@ -78,9 +111,10 @@ function OptionsApp() {
             onChange={(event) => setToken(event.target.value)}
           />
           <p className="hint">
-            Fine-grained tokens with public repository read access are enough for
-            public repositories. Add private repository access only if you want
-            private repo checks.
+            Fine-grained tokens are recommended. This extension only reads
+            GitHub's GraphQL <code>viewerHasStarred</code> field plus{" "}
+            <code>viewer.login</code> during validation, and does not write to
+            repositories.
           </p>
 
           <div className="actions">
