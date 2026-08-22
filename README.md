@@ -81,12 +81,12 @@ bun run typecheck
 
 ### Personal Access Token の作成方法
 
-1. GitHub の [Personal access tokens](https://github.com/settings/tokens) を開きます。
-2. `Fine-grained tokens` で `Generate new token` を選びます。
-3. `Repository access` は、公開リポジトリだけ確認したい場合は `Public Repositories` を選びます。
-4. `Permissions` は基本的に追加しなくて大丈夫です。この拡張機能は GraphQL API で `viewerHasStarred` を読むだけで、リポジトリを書き換えません。
-5. private repository も判定したい場合だけ、対象リポジトリを `Repository access` に含め、読み取りに必要な最小限の権限を付与してください。
-6. 作成した token をコピーし、拡張機能のオプション画面に貼り付けて保存します。
+1. GitHub の [Fine-grained personal access token 作成画面](https://github.com/settings/personal-access-tokens/new) を開きます。
+2. `Resource owner` で、確認したいリポジトリの owner を選びます。
+3. `Repository access` は、公開リポジトリだけ確認したい場合は public repositories を選びます。private repository も判定したい場合だけ、対象リポジトリを絞って選択してください。
+4. `Account permissions` で `Starring: Read` を付与します。
+5. `Repository permissions` は、公開リポジトリ確認だけなら標準の metadata read access で十分です。private repository を対象にする場合は、そのリポジトリを読める最小限の権限を付与してください。
+6. 作成した token をコピーし、拡張機能のオプション画面に貼り付けて保存します。保存時の確認では `viewer.login` も読めることを検証します。
 
 Classic token を使う場合は、公開リポジトリだけなら追加 scope なしで試せます。private repository を対象にする場合は `repo` scope が必要になることがありますが、可能なら fine-grained token を使い、対象リポジトリを絞ることをおすすめします。
 

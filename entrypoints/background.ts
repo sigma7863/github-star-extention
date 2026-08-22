@@ -7,10 +7,13 @@ import {
   type CheckStarredResponse,
   type ExtensionResponse,
   type InvalidateStarCacheRequest,
+  type InvalidateStarCacheResponse,
   type StarCache
 } from "../src/shared";
 
 const GRAPHQL_BATCH_SIZE = 40;
+const invalidationRevisions = new Map<string, number>();
+let cacheMutationQueue: Promise<void> = Promise.resolve();
 
 export default defineBackground(() => {
   chrome.runtime.onMessage.addListener(
@@ -38,7 +41,15 @@ export default defineBackground(() => {
       if (isInvalidateStarCacheRequest(message)) {
         invalidateStarCache(message.repos)
           .then(sendResponse)
-          .catch(() => sendResponse({ ok: true }));
+          .catch((error: unknown) => {
+            sendResponse({
+              ok: false,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Unable to invalidate cached star status."
+            });
+          });
 
         return true;
       }
@@ -105,38 +116,84 @@ async function checkStarred(repos: string[]): Promise<CheckStarredResponse> {
   }
 
   if (staleRepos.length > 0) {
+    const requestRevisions = new Map(
+      staleRepos.map((repo) => [repo, invalidationRevisions.get(repo) ?? 0])
+    );
     const freshResults = await fetchStarredReposInBatches(token, staleRepos);
-    for (const [repo, starred] of Object.entries(freshResults)) {
-      results[repo] = starred;
-      cache[repo] = { starred, checkedAt: now };
-    }
-
-    await chrome.storage.local.set({ [STAR_CACHE_STORAGE_KEY]: cache });
+    Object.assign(
+      results,
+      await writeFreshResults(freshResults, requestRevisions, now)
+    );
   }
 
   return { ok: true, results };
 }
 
-async function invalidateStarCache(repos: string[]): Promise<{ ok: true }> {
+async function invalidateStarCache(
+  repos: string[]
+): Promise<InvalidateStarCacheResponse> {
   const uniqueRepos = [...new Set(repos.map(normalizeRepo).filter(Boolean))];
 
   if (uniqueRepos.length === 0) {
     return { ok: true };
   }
 
-  const storage = await chrome.storage.local.get(STAR_CACHE_STORAGE_KEY);
-  const cache: StarCache =
-    typeof storage[STAR_CACHE_STORAGE_KEY] === "object" &&
-    storage[STAR_CACHE_STORAGE_KEY] !== null
-      ? storage[STAR_CACHE_STORAGE_KEY]
-      : {};
-
   for (const repo of uniqueRepos) {
-    delete cache[repo];
+    invalidationRevisions.set(repo, (invalidationRevisions.get(repo) ?? 0) + 1);
   }
 
-  await chrome.storage.local.set({ [STAR_CACHE_STORAGE_KEY]: cache });
+  await mutateStarCache(async (cache) => {
+    for (const repo of uniqueRepos) {
+      delete cache[repo];
+    }
+  });
+
   return { ok: true };
+}
+
+async function writeFreshResults(
+  freshResults: Record<string, boolean>,
+  requestRevisions: Map<string, number>,
+  checkedAt: number
+): Promise<Record<string, boolean>> {
+  const acceptedResults: Record<string, boolean> = {};
+
+  await mutateStarCache(async (cache) => {
+    for (const [repo, starred] of Object.entries(freshResults)) {
+      if ((invalidationRevisions.get(repo) ?? 0) !== requestRevisions.get(repo)) {
+        continue;
+      }
+
+      acceptedResults[repo] = starred;
+      cache[repo] = { starred, checkedAt };
+    }
+  });
+
+  return acceptedResults;
+}
+
+async function mutateStarCache(
+  mutator: (cache: StarCache) => void | Promise<void>
+): Promise<void> {
+  const runMutation = async () => {
+    const storage = await chrome.storage.local.get(STAR_CACHE_STORAGE_KEY);
+    const cache: StarCache =
+      typeof storage[STAR_CACHE_STORAGE_KEY] === "object" &&
+      storage[STAR_CACHE_STORAGE_KEY] !== null
+        ? storage[STAR_CACHE_STORAGE_KEY]
+        : {};
+
+    await mutator(cache);
+    await chrome.storage.local.set({ [STAR_CACHE_STORAGE_KEY]: cache });
+  };
+
+  const mutation = cacheMutationQueue.then(runMutation, runMutation);
+  cacheMutationQueue = mutation.then(
+    () => undefined,
+    () => undefined
+  );
+
+  return mutation;
 }
 
 async function fetchStarredReposInBatches(

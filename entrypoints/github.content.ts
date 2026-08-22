@@ -1,4 +1,8 @@
-import { type CheckStarredResponse } from "../src/shared";
+import {
+  CACHE_TTL_MS,
+  type CheckStarredResponse,
+  type InvalidateStarCacheResponse
+} from "../src/shared";
 import "../src/github.css";
 
 type RepoTarget = {
@@ -8,9 +12,16 @@ type RepoTarget = {
 };
 
 type MarkerState = "unknown" | "starred" | "unstarred" | "unavailable";
+type DisplayedResult = {
+  starred: boolean;
+  checkedAt: number;
+};
 
 const MARKER_CLASS = "gsm-star-marker";
 const REPO_PATH_PATTERN = /^\/([^/\s]+)\/([^/\s?#]+)\/?$/;
+const SCAN_DELAY_MS = 120;
+const STAR_REFRESH_DELAYS_MS = [900, 2500] as const;
+const INVALIDATE_RETRY_DELAY_MS = 300;
 
 export default defineContentScript({
   matches: ["https://github.com/*"],
@@ -24,6 +35,7 @@ export default defineContentScript({
     const observer = new MutationObserver(() => {
       if (location.href !== lastUrl) {
         lastUrl = location.href;
+        displayedResults.clear();
       }
 
       scheduleScan();
@@ -37,10 +49,11 @@ export default defineContentScript({
 });
 
 let scanTimer: number | undefined;
-const displayedResults = new Map<string, boolean>();
-const forcedRefreshRepos = new Set<string>();
+const displayedResults = new Map<string, DisplayedResult>();
+const forcedRefreshRepos = new Map<string, number>();
+const inFlightRepos = new Map<string, number>();
 
-function scheduleScan(delay = 120): void {
+function scheduleScan(delay = SCAN_DELAY_MS): void {
   window.clearTimeout(scanTimer);
   scanTimer = window.setTimeout(scanGitHubRepos, delay);
 }
@@ -53,7 +66,7 @@ async function scanGitHubRepos(): Promise<void> {
   }
 
   for (const target of targets) {
-    const cached = displayedResults.get(target.repo);
+    const cached = getDisplayedResult(target.repo);
     upsertMarker(
       target,
       cached === undefined ? "unknown" : cached ? "starred" : "unstarred"
@@ -64,7 +77,11 @@ async function scanGitHubRepos(): Promise<void> {
     ...new Set(
       targets
         .map((target) => target.repo)
-        .filter((repo) => !displayedResults.has(repo) || forcedRefreshRepos.has(repo))
+        .filter(
+          (repo) =>
+            (getDisplayedResult(repo) === undefined || forcedRefreshRepos.has(repo)) &&
+            !inFlightRepos.has(repo)
+        )
     )
   ];
 
@@ -72,7 +89,24 @@ async function scanGitHubRepos(): Promise<void> {
     return;
   }
 
-  const response = await sendCheckMessage(repos);
+  const requestGenerations = new Map(
+    repos.map((repo) => [repo, forcedRefreshRepos.get(repo) ?? 0])
+  );
+
+  for (const [repo, generation] of requestGenerations) {
+    inFlightRepos.set(repo, generation);
+  }
+
+  let response: CheckStarredResponse;
+  try {
+    response = await sendCheckMessage(repos);
+  } finally {
+    for (const [repo, generation] of requestGenerations) {
+      if (inFlightRepos.get(repo) === generation) {
+        inFlightRepos.delete(repo);
+      }
+    }
+  }
 
   if (!response.ok) {
     for (const target of targets.filter((target) => repos.includes(target.repo))) {
@@ -81,13 +115,22 @@ async function scanGitHubRepos(): Promise<void> {
     return;
   }
 
+  const now = Date.now();
   for (const [repo, starred] of Object.entries(response.results)) {
-    displayedResults.set(repo, starred);
-    forcedRefreshRepos.delete(repo);
+    const requestGeneration = requestGenerations.get(repo) ?? 0;
+    if ((forcedRefreshRepos.get(repo) ?? 0) !== requestGeneration) {
+      continue;
+    }
+
+    displayedResults.set(repo, { starred, checkedAt: now });
+
+    if (requestGeneration > 0) {
+      forcedRefreshRepos.delete(repo);
+    }
   }
 
   for (const target of targets) {
-    const starred = displayedResults.get(target.repo);
+    const starred = getDisplayedResult(target.repo);
     if (starred !== undefined) {
       upsertMarker(target, starred ? "starred" : "unstarred");
     }
@@ -264,6 +307,20 @@ function sendCheckMessage(repos: string[]): Promise<CheckStarredResponse> {
   return chrome.runtime.sendMessage({ type: "CHECK_STARRED", repos });
 }
 
+function getDisplayedResult(repo: string): boolean | undefined {
+  const result = displayedResults.get(repo);
+  if (!result) {
+    return undefined;
+  }
+
+  if (Date.now() - result.checkedAt > CACHE_TTL_MS) {
+    displayedResults.delete(repo);
+    return undefined;
+  }
+
+  return result.starred;
+}
+
 function handlePotentialStarAction(event: Event): void {
   const target = event.target;
   if (!(target instanceof Element)) {
@@ -275,17 +332,51 @@ function handlePotentialStarAction(event: Event): void {
     return;
   }
 
-  displayedResults.delete(repo);
-  forcedRefreshRepos.add(repo);
-  void chrome.runtime.sendMessage({ type: "INVALIDATE_STAR_CACHE", repos: [repo] });
+  for (const delay of STAR_REFRESH_DELAYS_MS) {
+    window.setTimeout(() => {
+      void refreshRepoAfterStarAction(repo);
+    }, delay);
+  }
+}
 
-  window.setTimeout(() => scheduleScan(0), 900);
-  window.setTimeout(() => {
-    displayedResults.delete(repo);
-    forcedRefreshRepos.add(repo);
-    void chrome.runtime.sendMessage({ type: "INVALIDATE_STAR_CACHE", repos: [repo] });
+async function refreshRepoAfterStarAction(repo: string): Promise<void> {
+  markRepoForRefresh(repo);
+
+  if (await invalidateCacheWithRetry(repo)) {
     scheduleScan(0);
-  }, 2500);
+  }
+}
+
+function markRepoForRefresh(repo: string): void {
+  displayedResults.delete(repo);
+  forcedRefreshRepos.set(repo, (forcedRefreshRepos.get(repo) ?? 0) + 1);
+}
+
+async function invalidateCacheWithRetry(repo: string): Promise<boolean> {
+  let lastError = "";
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await sendInvalidateMessage([repo]);
+    if (response.ok) {
+      return true;
+    }
+
+    lastError = response.error;
+    await delay(INVALIDATE_RETRY_DELAY_MS);
+  }
+
+  console.warn(`GitHub Star Marker: ${lastError || "cache invalidation failed"}`);
+  return false;
+}
+
+function sendInvalidateMessage(
+  repos: string[]
+): Promise<InvalidateStarCacheResponse> {
+  return chrome.runtime.sendMessage({ type: "INVALIDATE_STAR_CACHE", repos });
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
 function repoFromStarActionTarget(target: Element): string | null {
@@ -295,8 +386,8 @@ function repoFromStarActionTarget(target: Element): string | null {
       "button[aria-label^='Unstar ']",
       "input[aria-label^='Star ']",
       "input[aria-label^='Unstar ']",
-      "form[action$='/star']",
-      "form[action$='/unstar']"
+      "form[action*='/star']",
+      "form[action*='/unstar']"
     ].join(",")
   );
 
@@ -317,7 +408,10 @@ function repoFromStarActionTarget(target: Element): string | null {
 
   if (form) {
     const action = form.getAttribute("action");
-    const match = action?.match(/^\/([^/\s]+)\/([^/\s]+)\/(?:un)?star/);
+    const actionUrl = action ? new URL(action, location.origin) : undefined;
+    const match = actionUrl?.pathname.match(
+      /^\/([^/\s]+)\/([^/\s]+)\/(?:un)?star(?:\/|$)/
+    );
     if (match?.[1] && match[2]) {
       return `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`;
     }

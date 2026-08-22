@@ -33,8 +33,13 @@ export type CheckStarredResponse =
       error: string;
     };
 
-export type InvalidateStarCacheResponse = {
-  ok: true;
-};
+export type InvalidateStarCacheResponse =
+  | {
+      ok: true;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
 
 export type ExtensionResponse = CheckStarredResponse | InvalidateStarCacheResponse;
